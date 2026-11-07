@@ -98,48 +98,102 @@ def gpu_log_prefix(workflow_id: str) -> str:
 _KEEP_VERSIONS = 3
 
 
+def _is_version_manifest(key: str, prefix: str) -> bool:
+    """True only for ``{prefix}/{workflow_id}.json``, the key the publish step
+    writes. Anything deeper is an adapter file (``save_pretrained`` writes
+    ``adapter_config.json``, ``tokenizer.json`` and friends inside each adapter
+    folder), and ``latest.json`` is the pointer, not a version."""
+    head = f"{prefix}/"
+    if not key.startswith(head):
+        return False
+    name = key[len(head):]
+    return (
+        "/" not in name
+        and name.endswith(".json")
+        and len(name) > len(".json")
+        and name != "latest.json"
+    )
+
+
+def _dir(p: str) -> str:
+    """An R2 prefix as a directory: exactly one trailing slash."""
+    return p.rstrip("/") + "/"
+
+
+def _overlaps(a: str, b: str) -> bool:
+    """True if one directory prefix contains the other (or they are equal)."""
+    a, b = _dir(a), _dir(b)
+    return a.startswith(b) or b.startswith(a)
+
+
 def _prune_old_versions(r2, input, keep: int = _KEEP_VERSIONS) -> None:
     """Keep only the newest ``keep`` adapter versions for this company.
 
     A "version" is a versioned manifest ``{manifest_prefix}/{workflow_id}.json``
     plus the adapter files it points at. We sort by the manifest's LastModified
-    (publish time), keep the newest ``keep``, and delete the rest — both the
+    (publish time), keep the newest ``keep``, and delete the rest: both the
     manifest and its adapter directory.
 
     Safety:
+      * only direct children named ``*.json`` count as versions. The listing is
+        recursive, and up to 1.20.0 every ``.json`` in it was taken for a
+        manifest, including ``adapter_config.json`` and the tokenizer files
+        inside the adapter folders; those have no ``adapter_prefix``, so they
+        were deleted outright, the live adapter's included.
       * ``latest.json`` is never a version and is never touched.
-      * whatever ``latest.json`` currently points at is protected even if a clock
-        skew would otherwise sort it out of the keep window.
+      * the adapter ``latest.json`` points at and the adapters of the kept
+        versions are protected: an adapter directory is deleted only if it
+        neither contains nor sits inside a protected one, and never when it
+        is the manifest prefix itself or above it.
       * a failure here is logged and swallowed: the adapter is already published,
         so housekeeping must never fail the run.
     """
-    prefix = input.manifest_prefix
+    prefix = input.manifest_prefix.rstrip("/")
     latest_key = f"{prefix}/latest.json"
-    try:
-        # Which adapter does latest point at? Protect it no matter what.
-        protected_prefixes = set()
-        try:
-            protected_prefixes.add(r2.get_json(latest_key).get("adapter_prefix"))
-        except Exception:  # noqa: BLE001 - no latest yet is fine
-            pass
 
-        # All versioned manifests (exclude latest.json and adapter files/markers).
+    def adapter_of(key: str):
+        try:
+            return r2.get_json(key).get("adapter_prefix")
+        except Exception:  # noqa: BLE001 - derive from the key if the body is gone
+            return f"{prefix}/{key.rsplit('/', 1)[-1][:-len('.json')]}"
+
+    try:
         manifests = [
             o for o in r2.list_objects(f"{prefix}/")
-            if o["key"].endswith(".json") and not o["key"].endswith("/latest.json")
+            if _is_version_manifest(o["key"], prefix)
         ]
+        if len(manifests) <= keep:
+            return
         # Newest first by publish time.
         manifests.sort(key=lambda o: o["last_modified"], reverse=True)
 
+        # What latest points at, plus every kept version.
+        protected = []
+        try:
+            live = r2.get_json(latest_key).get("adapter_prefix")
+        except Exception:  # noqa: BLE001 - no latest yet is fine
+            live = None
+        if live:
+            protected.append(live)
+        for o in manifests[:keep]:
+            kept = adapter_of(o["key"])
+            if kept:
+                protected.append(kept)
+
         for o in manifests[keep:]:
-            try:
-                adapter_prefix = r2.get_json(o["key"]).get("adapter_prefix")
-            except Exception:  # noqa: BLE001 - derive from the key if the body is gone
-                adapter_prefix = f"{prefix}/{o['key'].split('/')[-1][:-5]}"
-            if adapter_prefix and adapter_prefix in protected_prefixes:
-                continue  # never delete what latest points at
+            adapter_prefix = adapter_of(o["key"])
+            if adapter_prefix and (
+                any(_overlaps(adapter_prefix, p) for p in protected)
+                # An adapter_prefix that is the company folder, or above it,
+                # would wipe every version and latest.json with it.
+                or _dir(prefix).startswith(_dir(adapter_prefix))
+            ):
+                # Shares files with something live: drop nothing of it. The
+                # manifest stays too, so the version is still accounted for.
+                logger.info("Poda: mantido %s (adapter protegido)", o["key"])
+                continue
             if adapter_prefix:
-                n = r2.delete_prefix(f"{adapter_prefix.rstrip('/')}/")
+                n = r2.delete_prefix(_dir(adapter_prefix))
                 logger.info("Poda: removido adapter %s (%d objetos)", adapter_prefix, n)
             r2.delete(o["key"])
             logger.info("Poda: removido manifesto %s", o["key"])
