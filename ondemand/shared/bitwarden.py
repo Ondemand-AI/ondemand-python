@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
-from typing import Any
+from typing import Any, Optional
 
 
 @contextlib.contextmanager
@@ -58,7 +58,7 @@ def _keep_out_of_telemetry(item: Any) -> None:
         register_secret(value)
 
 
-def bw_get_item(item_name: str, collection_name: str | None = None) -> Any:
+def bw_get_item(item_name: str, collection_name: Optional[str] = None) -> Any:
     """Get a vault item by name. Requires bw_connect() to have been called first."""
     from t_vault import bw_get_item as _bw_get_item
     item = _bw_get_item(item_name, collection_name)

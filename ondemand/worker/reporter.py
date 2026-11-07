@@ -208,7 +208,7 @@ class WorkflowReporter:
 
     # ==================== Logs ====================
 
-    def log(self, message: str, level: str = "INFO", module: str | None = None) -> None:
+    def log(self, message: str, level: str = "INFO", module: Optional[str] = None) -> None:
         """Add a log line in standard format. Also prints to stdout for container logs.
 
         Module defaults to the current step title if one is active.

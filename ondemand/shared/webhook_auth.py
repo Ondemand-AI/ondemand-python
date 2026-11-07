@@ -16,13 +16,14 @@ One name, one place to read it, one place to build the headers.
 from __future__ import annotations
 
 import os
+from typing import Optional
 
 #: Environment variable holding the shared secret. The API accepts it as
 #: `Authorization: Bearer <secret>` or `x-webhook-secret`.
 WEBHOOK_SECRET_ENV = "ONDEMAND_WEBHOOK_SECRET"
 
 
-def webhook_headers(extra: dict | None = None) -> dict:
+def webhook_headers(extra: Optional[dict] = None) -> dict:
     """Build headers for a supervisor webhook request.
 
     The Authorization header is omitted when no secret is configured, which
