@@ -1,5 +1,45 @@
 # Changelog
 
+## [1.20.1] - 2026-11-07
+
+### Fixed
+
+- `report.step_failed(step_id, error=...)` now sends the error. The argument was
+  accepted and dropped: the STEP_REPORT payload had no field for it, so
+  `step_runs.error_message` stayed empty and the portal showed a failed step with no
+  reason. It goes out as `step_report.error_message` (stripped, cut at 4000
+  characters, omitted when empty). Additive: an API that does not read the field
+  ignores it.
+- Python 3.9: `import ondemand.worker` raised TypeError, because
+  `worker/reporter.py` still had a `str | None` annotation (1.20.0 fixed only
+  `import ondemand`). Past that, `OndemandWorker()` crashed too, because
+  `ondemand-obs` <= 0.1.14 raised TypeError on import. The `[worker]` extra now
+  requires `ondemand-obs>=0.1.15`, the first that imports on 3.9. `bitwarden.py` and
+  `webhook_auth.py` use `Optional` too, so `typing.get_type_hints` works on them on
+  3.9. `tests/test_py39_compat.py` reads the source and fails on any PEP 604 / 585
+  annotation, `match` or `isinstance(x, A | B)`, on any interpreter.
+- Training retention (`_prune_old_versions`) could delete the live adapter's files.
+  It listed `{manifest_prefix}/` recursively and took every `.json` for a version
+  manifest, including the `adapter_config.json` and tokenizer JSON that
+  `save_pretrained` writes inside each adapter folder; those have no
+  `adapter_prefix` and were deleted outright. From the fourth training on, the live
+  adapter lost `adapter_config.json` and could no longer be loaded. Now only
+  `{manifest_prefix}/{workflow_id}.json` counts as a version, the newest three are
+  kept, and an adapter folder is never deleted if it overlaps what `latest.json`
+  points at, a kept version, or the manifest prefix itself.
+
+### Docs
+
+- `fact()`: `tone=None` renders neutral; the portal no longer infers a tone.
+- `download_input_files()`: no copy to `artifacts/{workflow_id}/inputs/` (removed in
+  1.4.14); `workflow_id` and `artifacts_prefix` are unused and kept for old calls.
+- `ondemand.worker` and `worker/logging.py` module docstrings describe the real API
+  (`register_workflow` / `register_activity` / `run`, `report`), and say the console
+  log reaches R2 through the API (`artifacts/{workflow_id}/console.log`), not through
+  an upload by the library.
+- CLAUDE.md: real package layout (no `supervisor/`, `screen_recorder/`, `utils/`)
+  and the `[worker]` floor.
+
 ## [1.20.0] - 2026-11-07
 
 ### Fixed
