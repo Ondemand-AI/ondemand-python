@@ -4,7 +4,7 @@ Core Python library for all Ondemand automation workers.
 
 - **PyPI name:** `ondemand-ai`
 - **Import path:** `ondemand`
-- **Current version:** 1.20.0
+- **Current version:** 1.20.1
 - **Python:** ≥ 3.9
 - **Branch:** `main`
 
@@ -22,18 +22,33 @@ Managed locally with `uv` (`uv.lock` present).
 
 ```
 ondemand/
-├── __init__.py          # Exports: request_approval, notify, ApprovalDecision, errors
-├── worker/              # OndemandWorker, WorkflowReporter (requires [worker] extra)
-├── supervisor/          # Step/scope management for run reporting
-├── shared/
-│   ├── approval.py      # request_approval, ApprovalRequestError
+├── __init__.py          # Exports: request_approval, fact, notify, ApprovalDecision, errors
+├── shared/              # Works without the [worker] extra
+│   ├── approval.py      # request_approval, fact, ApprovalRequestError
 │   ├── approval_decision.py  # ApprovalDecision (human_approval signal payload)
 │   ├── notifications.py # notify, NotificationError
 │   ├── webhook_client.py     # shared POST-with-retries to the supervisor webhook
-│   └── ...              # get_logger, shared utilities
-├── screen_recorder/     # Screen capture for robots that need it
-└── utils/               # General helpers
+│   ├── webhook_auth.py  # webhook auth headers (ONDEMAND_WEBHOOK_SECRET)
+│   ├── run_context.py   # current_workflow_id / current_temporal_run_id / webhook URL
+│   ├── r2_storage.py    # R2 client, artifact uploads, download_input_files
+│   ├── artifacts.py     # artifact passing between tasks
+│   ├── bitwarden.py     # bw_get_item (registers secrets with ondemand-obs)
+│   ├── logging.py       # get_logger, SUCCESS level
+│   ├── runpod.py        # RunPod client (GPU pods, serverless) [runpod extra]
+│   ├── gpu_trace.py     # W3C trace context handed to RunPod work
+│   └── llm_inference.py # OpenAI-compatible client + confidence calibration
+└── worker/              # Requires the [worker] extra (temporalio, ondemand-obs)
+    ├── base.py          # OndemandWorker, activity interceptors, error capture
+    ├── input.py         # WorkflowInput (portal's start contract)
+    ├── activity_reporter.py  # `report`: STEP_REPORT / RUN_REPORT webhooks
+    ├── logging.py       # log handler: LOG_STREAM to the portal console
+    ├── reporter.py      # WorkflowReporter (in-workflow step tree for queries)
+    └── training/        # generic LoRA training workflow on RunPod
 ```
+
+There is no `supervisor/`, `screen_recorder/` or `utils/` package any more:
+1.3.0 deleted `supervisor/` and `screen_recorder/`, and a later commit
+removed the dead `utils/`.
 
 ## Public API
 
@@ -49,7 +64,7 @@ from ondemand.shared import get_logger
 ## Dependencies
 
 - Base: `requests`, `httpx`, `boto3`
-- `[worker]` extra: `temporalio>=1.7.0`, `ondemand-obs[temporal,llm]>=0.1.12` (brings `sentry-sdk` 2.x: activity failures and worker crashes go to Better Stack Errors when `SENTRY_DSN` is set, see `_ErrorCaptureActivityInterceptor` in `worker/base.py`)
+- `[worker]` extra: `temporalio>=1.7.0`, `ondemand-obs[temporal,llm]>=0.1.15` (0.1.15 is the first that imports on Python 3.9; brings `sentry-sdk` 2.x: activity failures and worker crashes go to Better Stack Errors when `SENTRY_DSN` is set, see `_ErrorCaptureActivityInterceptor` in `worker/base.py`)
 
 ## Release process
 

@@ -1,10 +1,13 @@
 """
-Ondemand Activity Logging — captures Python logs for portal display and R2 upload.
+Ondemand Activity Logging: captures Python logs for the portal console.
 
 Attaches a handler to Python's logging system that:
-1. Collects all log lines for later R2 upload (console.N.log)
-2. Streams batches to the portal webhook (LOG_STREAM) for real-time SSE display
-3. Preserves normal stdout output
+1. Streams batches to the portal webhook (LOG_STREAM) for real-time SSE
+   display. The API keeps those lines and writes them to R2 as
+   ``artifacts/{workflow_id}/console.log``; the library uploads no log file.
+2. Keeps every line in memory, readable with get_collected_logs() /
+   get_and_clear_logs().
+3. Preserves normal stdout output.
 
 Usage — automatic when using OndemandWorker (no setup needed):
     import logging
@@ -12,7 +15,7 @@ Usage — automatic when using OndemandWorker (no setup needed):
 
     @activity.defn
     async def my_activity():
-        logger.info("Processing...")   # → stdout + portal + collected for R2
+        logger.info("Processing...")   # → stdout + portal console + in memory
         logger.warning("Watch out")    # → same
         return {"result": ...}
 
@@ -48,8 +51,8 @@ class OndemandLogHandler(logging.Handler):
     """
     Logging handler that collects lines and streams them to the portal.
 
-    Collected lines are stored in memory for the upload_console_log activity.
-    Lines are also batched and POSTed to the webhook for real-time portal display.
+    Lines are batched and POSTed to the webhook (LOG_STREAM) for real-time
+    portal display, and also kept in memory for get_collected_logs().
     """
 
     # Two conditions send a batch: this many lines, OR the interval below.

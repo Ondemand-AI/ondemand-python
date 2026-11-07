@@ -1,20 +1,31 @@
 """
-Ondemand Worker SDK — base class for building Cloud Run automation workers.
+Ondemand Worker SDK: the Temporal worker every robot runs on GKE.
 
 Usage:
-    from ondemand.worker import OndemandWorker
+    from temporalio import activity, workflow
+    from ondemand.worker import OndemandWorker, WorkflowInput, report
 
-    worker = OndemandWorker()
+    @activity.defn
+    def extract(input: WorkflowInput) -> dict:
+        report.step_started("extract", "Extrair Dados")
+        ...  # do the work; logging.getLogger(...) lines reach the portal console
+        report.step_completed("extract", summary="3 notas")
+        return {"count": 3}
 
-    @worker.activity
-    async def my_automation(inputs: dict) -> dict:
-        worker.report("Processing...")
-        result = do_work(inputs)
-        worker.upload("output.xlsx", result_bytes)
-        return {"count": 42}
+    @workflow.defn
+    class MyWorkflow:
+        @workflow.run
+        async def run(self, input: WorkflowInput) -> dict:
+            ...  # workflow.execute_activity(extract, input, ...)
 
     if __name__ == "__main__":
+        worker = OndemandWorker()
+        worker.register_workflow(MyWorkflow)
+        worker.register_activity(extract)
         worker.run()
+
+Step progress goes to the portal through ``report`` (activity_reporter.py),
+files through ``ondemand.shared.artifacts`` / ``r2_storage``.
 
 Environment variables:
     TEMPORAL_ADDRESS: Temporal server address (e.g., temporal.ondemand-ai.com.br:7233)

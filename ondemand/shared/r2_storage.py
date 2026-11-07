@@ -695,20 +695,21 @@ def download_input_files(
     Download all file-type inputs from R2 to a local directory.
 
     Scans the inputs dict for values that look like R2 storage keys
-    (starting with 'inputs/') and downloads each to dest_dir.
-
-    If workflow_id is provided, also copies each file to the artifacts folder
-    (artifacts/{workflow_id}/inputs/{filename}) so they appear in the run's
-    artifacts tab. The temp originals are kept for retry support.
+    (starting with 'inputs/' or 'scheduled-inputs/', alone or in a list) and
+    downloads each to dest_dir. Nothing is written back to R2: the inputs
+    already live there, so the copy to artifacts/{workflow_id}/inputs/ that
+    1.4.13 made was removed in 1.4.14.
 
     Args:
         inputs: The ONDEMAND_INPUTS dict (or subset)
         dest_dir: Local directory to save downloaded files
-        workflow_id: Optional run ID for copying files to artifacts
-        artifacts_prefix: R2 key prefix for artifacts (default: "artifacts")
+        workflow_id: Unused since 1.4.14; kept so existing calls still work.
+        artifacts_prefix: Unused since 1.4.14; kept so existing calls still work.
 
     Returns:
-        Dict mapping input key names to their local file paths
+        Dict mapping each input key to its local Path, or to a list of Paths
+        when the input held several files. Inputs whose download failed are
+        left out (the error is logged).
     """
     client = get_r2_client()
 

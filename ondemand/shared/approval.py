@@ -84,7 +84,8 @@ def fact(value: Any, tone: Optional[str] = None) -> Dict[str, Any]:
     Args:
         value: The figure to show. Numbers, strings and booleans render;
                nested structures are skipped by the portal.
-        tone: One of FACT_TONES, or None to let the portal infer.
+        tone: One of FACT_TONES, or None for no tone: the value renders
+              neutral (the portal never infers a tone).
 
     Returns:
         The dict shape the portal expects for a toned fact.
