@@ -116,6 +116,10 @@ def _post(payload: dict) -> bool:
         return False
 
 
+#: Upper bound on a step's error message, in characters.
+_MAX_ERROR_CHARS = 4000
+
+
 def _step_report(
     step_id: str,
     step_name: str,
@@ -127,6 +131,7 @@ def _step_report(
     record: Optional[dict] = None,
     records: Optional[list] = None,
     summary: Optional[str] = None,
+    error_message: Optional[str] = None,
 ) -> bool:
     """Send a STEP_REPORT to the webhook."""
     step_report: Dict[str, Any] = {
@@ -153,6 +158,16 @@ def _step_report(
         # One line the portal shows beside the step, in place of its generic
         # "N registro(s)" fallback.
         step_report["summary"] = summary
+    if error_message:
+        # Why the step failed. Named after the column it fills,
+        # step_runs.error_message, which the portal shows on the failed step.
+        # Capped: a robot passing a whole traceback should not ship megabytes
+        # per report, and the head of it is the part anyone reads.
+        error_message = str(error_message).strip()
+        if len(error_message) > _MAX_ERROR_CHARS:
+            error_message = error_message[: _MAX_ERROR_CHARS - 1] + "\u2026"
+        if error_message:
+            step_report["error_message"] = error_message
 
     return _post({
         "client": "ondemand-python",
@@ -275,9 +290,6 @@ class ActivityReporter:
         parent: Optional[str] = None,
         summary: Optional[str] = None,
     ) -> None:
-        # Before the transition, so the API has every record by the time the
-        # step is marked done — the portal reads them together.
-        self.flush_records(step_id)
         """
         Report a step as completed.
 
@@ -288,6 +300,9 @@ class ActivityReporter:
                 record count is all it actually knows. Keep it short — it sits
                 on a single row next to the duration.
         """
+        # Before the transition, so the API has every record by the time the
+        # step is marked done: the portal reads them together.
+        self.flush_records(step_id)
         _step_report(
             step_id=step_id,
             step_name=name or step_id,
@@ -305,10 +320,19 @@ class ActivityReporter:
         error: str = "",
         parent: Optional[str] = None,
     ) -> None:
+        """
+        Report a step as failed.
+
+        Args:
+            error: Why it failed, shown on the failed step in the portal
+                (sent as ``error_message``, stored in
+                ``step_runs.error_message``). Up to 1.20.0 this argument was
+                accepted and never sent. Long messages are cut at 4000
+                characters.
+        """
         # Flushed on failure too: the records processed before the error are
         # exactly what someone debugging it needs.
         self.flush_records(step_id)
-        """Report a step as failed."""
         _step_report(
             step_id=step_id,
             step_name=name or step_id,
@@ -316,6 +340,7 @@ class ActivityReporter:
             parent_step_id=parent,
             end_time=_now(),
             duration_ms=self._pop_duration_ms(step_id),
+            error_message=error or None,
         )
 
     def step_warning(
